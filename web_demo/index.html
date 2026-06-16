@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Study Assistant Demo</title>
+  <style>
+    :root {
+      --bg: #f3efe7;
+      --panel: #fffaf0;
+      --ink: #252018;
+      --muted: #71695c;
+      --line: #ded4c4;
+      --accent: #1c6b5a;
+      --accent-strong: #0f4d40;
+      --warn: #a84b2f;
+      --shadow: 0 24px 70px rgba(52, 43, 30, 0.16);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(28, 107, 90, 0.16), transparent 28%),
+        radial-gradient(circle at 88% 18%, rgba(168, 75, 47, 0.13), transparent 24%),
+        linear-gradient(135deg, #f7f0df 0%, #efe2cf 52%, #e9ddcc 100%);
+    }
+
+    .shell {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 36px 0;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 24px;
+      align-items: stretch;
+      margin-bottom: 24px;
+    }
+
+    .hero-card,
+    .panel {
+      border: 1px solid rgba(97, 82, 58, 0.18);
+      background: rgba(255, 250, 240, 0.86);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+      border-radius: 28px;
+    }
+
+    .hero-card {
+      padding: 34px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-card::after {
+      content: "";
+      position: absolute;
+      right: -80px;
+      bottom: -90px;
+      width: 240px;
+      height: 240px;
+      border-radius: 999px;
+      background: rgba(28, 107, 90, 0.11);
+    }
+
+    .eyebrow {
+      color: var(--accent);
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-size: 12px;
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(34px, 5vw, 64px);
+      line-height: 0.96;
+      letter-spacing: -0.05em;
+    }
+
+    .hero-card p {
+      max-width: 680px;
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1.8;
+      margin: 22px 0 0;
+    }
+
+    .status-card {
+      padding: 26px;
+      display: grid;
+      gap: 14px;
+    }
+
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 13px;
+      border-bottom: 1px solid var(--line);
+      font-size: 14px;
+    }
+
+    .status-row:last-child {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .status-row span:first-child {
+      color: var(--muted);
+    }
+
+    .status-row span:last-child {
+      font-weight: 700;
+      text-align: right;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 420px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    .panel {
+      padding: 24px;
+    }
+
+    .panel h2 {
+      margin: 0 0 16px;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+
+    label {
+      display: block;
+      margin: 16px 0 8px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    textarea,
+    input,
+    select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #fffdf8;
+      color: var(--ink);
+      font: inherit;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    textarea {
+      min-height: 150px;
+      resize: vertical;
+      padding: 15px;
+      line-height: 1.7;
+    }
+
+    input,
+    select {
+      padding: 12px 14px;
+    }
+
+    textarea:focus,
+    input:focus,
+    select:focus {
+      border-color: rgba(28, 107, 90, 0.58);
+      box-shadow: 0 0 0 4px rgba(28, 107, 90, 0.12);
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 16px;
+      padding: 13px 16px;
+      color: #fff;
+      background: var(--accent);
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.18s ease, background 0.18s ease, opacity 0.18s ease;
+    }
+
+    button.secondary {
+      color: var(--accent-strong);
+      background: rgba(28, 107, 90, 0.12);
+    }
+
+    button:hover {
+      transform: translateY(-1px);
+      background: var(--accent-strong);
+    }
+
+    button.secondary:hover {
+      color: #fff;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+      transform: none;
+    }
+
+    .answer-box {
+      min-height: 260px;
+      padding: 22px;
+      border-radius: 22px;
+      background: #fffdf8;
+      border: 1px solid var(--line);
+      white-space: pre-wrap;
+      line-height: 1.8;
+    }
+
+    .placeholder {
+      color: var(--muted);
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    .meta-item {
+      padding: 13px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.58);
+      border: 1px solid var(--line);
+      min-height: 72px;
+    }
+
+    .meta-item small {
+      display: block;
+      color: var(--muted);
+      font-weight: 700;
+      margin-bottom: 7px;
+    }
+
+    .meta-item code {
+      word-break: break-all;
+      font-size: 13px;
+    }
+
+    .history {
+      display: grid;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .history-item {
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: rgba(28, 107, 90, 0.08);
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .error {
+      color: var(--warn);
+      font-weight: 700;
+    }
+
+    @media (max-width: 900px) {
+      .hero,
+      .grid,
+      .meta-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .actions {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="hero">
+      <div class="hero-card">
+        <div class="eyebrow">Module27 Web Demo</div>
+        <h1>AI Study Assistant</h1>
+        <p>
+          这个页面是当前 FastAPI 后端的前端展示层。它不是替代 /docs，
+          而是模拟真实用户如何在网页输入问题、调用后端接口、接收普通 JSON 或 SSE 流式回答。
+        </p>
+      </div>
+
+      <aside class="panel status-card">
+        <div class="status-row">
+          <span>后端地址</span>
+          <span id="apiBaseLabel">http://127.0.0.1:8000</span>
+        </div>
+        <div class="status-row">
+          <span>普通接口</span>
+          <span>POST /chat</span>
+        </div>
+        <div class="status-row">
+          <span>流式接口</span>
+          <span>POST /chat/stream</span>
+        </div>
+        <div class="status-row">
+          <span>当前会话</span>
+          <span id="conversationLabel">未开始</span>
+        </div>
+      </aside>
+    </section>
+
+    <section class="grid">
+      <form class="panel" id="chatForm">
+        <h2>请求参数</h2>
+
+        <label for="apiBase">API Base URL</label>
+        <input id="apiBase" value="http://127.0.0.1:8000" />
+
+        <label for="mode">助手模式</label>
+        <select id="mode">
+          <option value="study">学习助手 study</option>
+          <option value="summary">总结助手 summary</option>
+          <option value="interview">面试助手 interview</option>
+        </select>
+
+        <label for="temperature">temperature</label>
+        <input id="temperature" type="number" min="0" max="2" step="0.1" value="0.3" />
+
+        <label for="message">你的问题</label>
+        <textarea id="message">请用适合初学者的方式解释：为什么 /chat 不是网页，而是 API 接口？</textarea>
+
+        <div class="actions">
+          <button type="button" id="sendJson">普通发送</button>
+          <button type="button" id="sendStream" class="secondary">流式发送</button>
+        </div>
+      </form>
+
+      <section class="panel">
+        <h2>返回结果</h2>
+        <div id="answer" class="answer-box placeholder">等待发送请求。普通发送会一次性显示完整答案；流式发送会一段一段显示 chunk。</div>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <small>conversation_id</small>
+            <code id="conversationId">-</code>
+          </div>
+          <div class="meta-item">
+            <small>model</small>
+            <code id="model">-</code>
+          </div>
+          <div class="meta-item">
+            <small>usage</small>
+            <code id="usage">-</code>
+          </div>
+          <div class="meta-item">
+            <small>状态</small>
+            <code id="status">ready</code>
+          </div>
+        </div>
+
+        <h2 style="margin-top: 24px;">本页历史</h2>
+        <div id="history" class="history">
+          <div class="history-item">页面历史只保存在浏览器内存中；真正的多轮对话由后端通过 conversation_id 保存。</div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      conversationId: null,
+      history: [],
+    };
+
+    const els = {
+      apiBase: document.querySelector("#apiBase"),
+      apiBaseLabel: document.querySelector("#apiBaseLabel"),
+      mode: document.querySelector("#mode"),
+      temperature: document.querySelector("#temperature"),
+      message: document.querySelector("#message"),
+      sendJson: document.querySelector("#sendJson"),
+      sendStream: document.querySelector("#sendStream"),
+      answer: document.querySelector("#answer"),
+      conversationId: document.querySelector("#conversationId"),
+      conversationLabel: document.querySelector("#conversationLabel"),
+      model: document.querySelector("#model"),
+      usage: document.querySelector("#usage"),
+      status: document.querySelector("#status"),
+      history: document.querySelector("#history"),
+    };
+
+    function buildPayload() {
+      const payload = {
+        message: els.message.value.trim(),
+        mode: els.mode.value,
+        temperature: Number(els.temperature.value),
+      };
+
+      if (state.conversationId) {
+        payload.conversation_id = state.conversationId;
+      }
+
+      return payload;
+    }
+
+    function setBusy(isBusy) {
+      els.sendJson.disabled = isBusy;
+      els.sendStream.disabled = isBusy;
+    }
+
+    function resetAnswer(text) {
+      els.answer.classList.remove("error");
+      els.answer.classList.remove("placeholder");
+      els.answer.textContent = text;
+    }
+
+    function showError(message) {
+      els.answer.classList.remove("placeholder");
+      els.answer.classList.add("error");
+      els.answer.textContent = message;
+      els.status.textContent = "error";
+    }
+
+    function updateMeta(data) {
+      if (!data) {
+        return;
+      }
+
+      if (data.conversation_id) {
+        state.conversationId = data.conversation_id;
+        els.conversationId.textContent = data.conversation_id;
+        els.conversationLabel.textContent = data.conversation_id;
+      }
+
+      if (data.model) {
+        els.model.textContent = data.model;
+      }
+
+      if (data.usage) {
+        els.usage.textContent = JSON.stringify(data.usage);
+      }
+    }
+
+    function addHistory(question, answer) {
+      state.history.unshift({ question, answer });
+      state.history = state.history.slice(0, 5);
+
+      els.history.innerHTML = state.history.map((item) => `
+        <div class="history-item">
+          <strong>Q:</strong> ${escapeHtml(item.question)}<br />
+          <strong>A:</strong> ${escapeHtml(item.answer.slice(0, 120))}${item.answer.length > 120 ? "..." : ""}
+        </div>
+      `).join("");
+    }
+
+    function escapeHtml(value) {
+      return value
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function getApiBase() {
+      const value = els.apiBase.value.trim().replace(/\/$/, "");
+      els.apiBaseLabel.textContent = value;
+      return value;
+    }
+
+    async function sendJsonRequest() {
+      const payload = buildPayload();
+      if (!payload.message) {
+        showError("请先输入问题。");
+        return;
+      }
+
+      setBusy(true);
+      resetAnswer("正在请求普通 /chat ...");
+      els.status.textContent = "requesting /chat";
+
+      try {
+        const response = await fetch(`${getApiBase()}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || "请求失败");
+        }
+
+        updateMeta(result.data);
+        resetAnswer(result.data.answer);
+        els.status.textContent = "done";
+        addHistory(payload.message, result.data.answer);
+      } catch (error) {
+        showError(`普通请求失败：${error.message}`);
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function sendStreamRequest() {
+      const payload = buildPayload();
+      if (!payload.message) {
+        showError("请先输入问题。");
+        return;
+      }
+
+      setBusy(true);
+      resetAnswer("");
+      els.status.textContent = "requesting /chat/stream";
+
+      let finalAnswer = "";
+
+      try {
+        const response = await fetch(`${getApiBase()}/chat/stream`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        if (!response.ok || !response.body) {
+          throw new Error(`流式请求失败，HTTP ${response.status}`);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) {
+            break;
+          }
+
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop() || "";
+
+          for (const part of parts) {
+            handleSseBlock(part, payload, (chunk) => {
+              finalAnswer += chunk;
+              els.answer.textContent = finalAnswer;
+            });
+          }
+        }
+
+        if (buffer.trim()) {
+          handleSseBlock(buffer, payload, (chunk) => {
+            finalAnswer += chunk;
+            els.answer.textContent = finalAnswer;
+          });
+        }
+
+        if (finalAnswer) {
+          addHistory(payload.message, finalAnswer);
+        }
+      } catch (error) {
+        showError(`流式请求失败：${error.message}`);
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function handleSseBlock(block, payload, onChunk) {
+      const eventLine = block.split("\n").find((line) => line.startsWith("event:"));
+      const dataLine = block.split("\n").find((line) => line.startsWith("data:"));
+      const event = eventLine ? eventLine.replace("event:", "").trim() : "message";
+      const data = dataLine ? JSON.parse(dataLine.replace("data:", "").trim()) : {};
+
+      if (event === "start") {
+        updateMeta(data);
+        els.status.textContent = "stream started";
+        return;
+      }
+
+      if (event === "metadata") {
+        updateMeta(data);
+        els.status.textContent = "streaming chunks";
+        return;
+      }
+
+      if (event === "chunk") {
+        onChunk(data.content || "");
+        return;
+      }
+
+      if (event === "done") {
+        updateMeta(data);
+        els.status.textContent = "done";
+        return;
+      }
+
+      if (event === "error") {
+        throw new Error(data.message || "流式事件返回错误");
+      }
+    }
+
+    els.apiBase.addEventListener("input", getApiBase);
+    els.sendJson.addEventListener("click", sendJsonRequest);
+    els.sendStream.addEventListener("click", sendStreamRequest);
+  </script>
+</body>
+</html>

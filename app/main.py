@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.routers import chat, extract
@@ -11,6 +12,16 @@ app = FastAPI(
     title="AI Study Assistant API",
     description="AI 学习陪跑助手后端，支持聊天、Prompt 场景和学习笔记结构化提取。",
     version="1.2.0",
+)
+
+
+# Module27 前端演示页可能通过 file:// 或本地静态服务访问后端。
+# 开发阶段先放开 CORS，生产环境需要改成明确的前端域名白名单。
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 

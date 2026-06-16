@@ -26,6 +26,8 @@ app/
   llm_client/openai_compatible_client.py 真实 OpenAI-compatible HTTP 调用客户端
   llm_client/llm_error_handler.py 模型调用错误映射，把供应商错误转换成安全响应
   utils/response.py       统一响应格式
+web_demo/
+  index.html              Module27 前端演示页，调用 /chat 和 /chat/stream
 ```
 
 ## 配置文件
@@ -95,6 +97,18 @@ python -m uvicorn app.main:app --reload
 
 ```text
 http://127.0.0.1:8000/docs
+```
+
+前端演示页：
+
+```text
+web_demo/index.html
+```
+
+可以直接用浏览器打开，也可以在编辑器中打开。页面默认请求：
+
+```text
+http://127.0.0.1:8000
 ```
 
 健康检查：
@@ -526,4 +540,81 @@ data: {"conversation_id": "conv_xxxxxxxx", "history_rounds": 1, "stored_messages
 
 ```text
 我在 AI 学习助手项目中新增了 /chat/stream 流式接口。后端通过 FastAPI 的 StreamingResponse 返回 text/event-stream 响应，并把模型生成内容包装成 start、metadata、chunk、done、error 等 SSE 事件持续推送给前端。普通 /chat 继续保留，用于一次性结构化 JSON 返回；/chat/stream 用于长文本生成和聊天场景，前端可以边接收边渲染，提升首字响应速度和用户等待体验。为了保持分层清晰，我让 service 层只生产 event/data 业务事件，router 层再把事件转换成 SSE 文本格式，这样后续即使替换成 WebSocket 或真实模型 streaming，也不会破坏核心业务流程。
+```
+
+## Module27：前端展示层补充
+
+Module27 新增了一个轻量前端演示页：
+
+```text
+web_demo/index.html
+```
+
+它解决的问题是：`/chat` 和 `/chat/stream` 是后端 API，不是普通网页。浏览器地址栏直接访问 `/chat` 时会发 GET 请求，但我们的聊天接口需要前端用 POST 请求提交 JSON 请求体。
+
+前端展示层的完整链路：
+
+```text
+用户在网页输入问题
+-> JavaScript 读取输入框内容
+-> fetch 发送 POST 请求到 FastAPI
+-> FastAPI 调用 service 和 llm_client
+-> 后端返回 JSON 或 SSE
+-> JavaScript 把答案渲染到页面
+```
+
+页面支持两种调用方式：
+
+| 按钮 | 调用接口 | 展示方式 |
+|---|---|---|
+| 普通发送 | `POST /chat` | 等后端返回完整 JSON 后一次性显示 |
+| 流式发送 | `POST /chat/stream` | 用 `fetch + ReadableStream` 接收 SSE 事件，收到 `chunk` 就逐步显示 |
+
+为什么流式按钮不用浏览器原生 `EventSource`：
+
+```text
+EventSource 默认只能发 GET 请求。
+当前项目的 /chat/stream 是 POST 接口，需要请求体传 message、mode、temperature 和 conversation_id。
+所以前端用 fetch 发送 POST，再读取 response.body 流。
+```
+
+核心文件：
+
+| 文件 | 职责 |
+|---|---|
+| `web_demo/index.html` | 前端页面，包含 HTML/CSS/JS，负责输入、发送请求、展示结果 |
+| `app/main.py` | 增加开发阶段 CORS 配置，让本地 demo 页面可以请求 FastAPI |
+| `app/routers/chat.py` | 提供 `/chat` 和 `/chat/stream` 两个后端接口 |
+
+开发阶段 CORS 说明：
+
+```text
+Module27 为了方便本地 HTML 页面请求 FastAPI，暂时允许所有来源访问。
+生产环境不能直接照搬，需要改成明确的前端域名白名单。
+```
+
+运行方式：
+
+1. 启动后端：
+
+```powershell
+python -m uvicorn app.main:app --reload
+```
+
+2. 打开前端页面：
+
+```text
+web_demo/index.html
+```
+
+3. 页面默认请求：
+
+```text
+http://127.0.0.1:8000
+```
+
+面试表达：
+
+```text
+我为 AI 学习助手补充了一个轻量前端 demo，用原生 HTML/CSS/JS 调用 FastAPI 后端。页面支持普通 /chat JSON 响应和 /chat/stream SSE 流式响应，能够展示 answer、conversation_id、model、usage 等关键字段。这个 demo 的价值是把后端 API 能力变成可演示的 AI 应用链路，也方便截图、README 展示和面试讲解。
 ```
