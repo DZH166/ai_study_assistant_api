@@ -127,6 +127,26 @@ def build_mock_tool_call(latest_user_message: str, tools: list[dict] | None) -> 
     if not tools:
         return []
 
+    wants_save_review_tasks = "保存" in latest_user_message and "复习任务" in latest_user_message
+    if wants_save_review_tasks:
+        weak_points = _extract_weak_points(latest_user_message)
+        return [
+            {
+                "id": "mock_tool_call_1",
+                "name": "save_review_tasks",
+                "arguments": {
+                    "title": "复习任务",
+                    "tasks": [
+                        {
+                            "weak_point": point,
+                            "task": f"复习 {point} 并完成一个小例子。",
+                        }
+                        for point in weak_points
+                    ],
+                },
+            }
+        ]
+
     wants_review_tasks = any(keyword in latest_user_message for keyword in ["复习任务", "薄弱", "复习"])
     if wants_review_tasks:
         return [
@@ -174,6 +194,22 @@ def build_mock_tool_final_answer(latest_user_message: str) -> str:
 
     if not tool_results:
         return "没有可用的工具结果，暂时无法生成学习计划。"
+
+    first_tool_result = tool_results[0]
+    status = first_tool_result.get("execution_status")
+    if status == "pending_confirmation":
+        return (
+            "这个操作需要你确认后才能执行："
+            f"{first_tool_result.get('confirmation_message')} "
+            f"工具：{first_tool_result.get('tool_name')}，"
+            f"权限等级：{first_tool_result.get('permission')}。"
+        )
+    if status == "failed":
+        return f"工具调用失败：{first_tool_result.get('error_message')}"
+    if status == "rejected":
+        return f"工具调用被拒绝：{first_tool_result.get('error_message')}"
+    if status == "empty_result":
+        return "工具已成功执行，但没有查询到匹配数据。"
 
     result = tool_results[0]["result"]
     if result["tool_name"] == "generate_review_tasks":

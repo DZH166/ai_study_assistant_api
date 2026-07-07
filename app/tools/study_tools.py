@@ -3,6 +3,44 @@
 from pydantic import BaseModel, Field
 
 
+TOOL_PERMISSION_READ = "read"
+TOOL_PERMISSION_WRITE = "write"
+TOOL_PERMISSION_SENSITIVE = "sensitive"
+
+
+STUDY_TOOL_METADATA = {
+    "generate_tomorrow_plan": {
+        "permission": TOOL_PERMISSION_READ,
+        "requires_confirmation": False,
+        "description": "根据学习时间和薄弱点生成学习计划，不修改系统状态。",
+    },
+    "generate_review_tasks": {
+        "permission": TOOL_PERMISSION_READ,
+        "requires_confirmation": False,
+        "description": "根据薄弱点生成复习任务，不修改系统状态。",
+    },
+    "search_study_notes": {
+        "permission": TOOL_PERMISSION_READ,
+        "requires_confirmation": False,
+        "description": "查询模拟学习笔记，只返回匹配结果，不修改系统状态。",
+    },
+    "save_review_tasks": {
+        "permission": TOOL_PERMISSION_WRITE,
+        "requires_confirmation": True,
+        "description": "保存复习任务，会修改系统状态，必须先得到用户确认。",
+    },
+}
+
+
+def get_study_tool_metadata(tool_name: str) -> dict:
+    """
+    获取工具权限和风险元信息。
+    """
+    if tool_name not in STUDY_TOOL_METADATA:
+        raise ValueError(f"未知工具：{tool_name}")
+    return STUDY_TOOL_METADATA[tool_name]
+
+
 class TomorrowPlanArgs(BaseModel):
     """
     generate_tomorrow_plan 工具的参数结构。
@@ -21,6 +59,21 @@ class ReviewTasksArgs(BaseModel):
     task_count: int = Field(default=3, ge=1, le=10, description="需要生成的复习任务数量")
 
 
+class SearchStudyNotesArgs(BaseModel):
+    """
+    search_study_notes 工具的参数结构。
+    """
+    keyword: str = Field(min_length=1, description="要查询的学习笔记关键词")
+
+
+class SaveReviewTasksArgs(BaseModel):
+    """
+    save_review_tasks 工具的参数结构。
+    """
+    title: str = Field(min_length=1, description="本组复习任务标题")
+    tasks: list[dict] = Field(min_length=1, description="准备保存的复习任务列表")
+
+
 STUDY_TOOL_SCHEMAS = [
     {
         "type": "function",
@@ -37,6 +90,34 @@ STUDY_TOOL_SCHEMAS = [
             "description": "根据当前薄弱点生成可执行的复习任务列表。",
             "parameters": ReviewTasksArgs.model_json_schema(),
         },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_study_notes",
+            "description": "根据关键词查询已有学习笔记，可能返回空结果。",
+            "parameters": SearchStudyNotesArgs.model_json_schema(),
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "save_review_tasks",
+            "description": "保存复习任务。该工具会修改系统状态，必须先获得用户确认。",
+            "parameters": SaveReviewTasksArgs.model_json_schema(),
+        },
+    },
+]
+
+
+MOCK_STUDY_NOTES = [
+    {
+        "title": "Tool Calling 基础",
+        "content": "模型提出 tool_calls，后端校验工具名和参数，再执行白名单工具。",
+    },
+    {
+        "title": "SSE 流式输出",
+        "content": "SSE 使用 text/event-stream 和 event/data 格式，让前端逐步接收 chunk。",
     },
 ]
 
@@ -109,6 +190,60 @@ def generate_review_tasks(weak_points: list[str], task_count: int = 3) -> dict:
     }
 
 
+def search_study_notes(keyword: str) -> dict:
+    """
+    查询模拟学习笔记。
+
+    查询成功但没有命中时，返回空列表，用于区分 empty_result 和 failed。
+    """
+    args = SearchStudyNotesArgs(keyword=keyword)
+    matches = [
+        note
+        for note in MOCK_STUDY_NOTES
+        if args.keyword.lower() in note["title"].lower()
+        or args.keyword.lower() in note["content"].lower()
+    ]
+
+    return {
+        "tool_name": "search_study_notes",
+        "keyword": args.keyword,
+        "matches": matches,
+    }
+
+
+def save_review_tasks(title: str, tasks: list[dict]) -> dict:
+    """
+    模拟保存复习任务。
+
+    Module29 当前不会直接执行该函数，先通过 pending_confirmation 练习确认边界。
+    """
+    args = SaveReviewTasksArgs(title=title, tasks=tasks)
+    return {
+        "tool_name": "save_review_tasks",
+        "title": args.title,
+        "saved_count": len(args.tasks),
+        "tasks": args.tasks,
+    }
+
+
+def validate_study_tool_arguments(tool_name: str, arguments: dict) -> BaseModel:
+    """
+    只校验工具参数，不执行工具。
+
+    写入类工具需要先校验参数，再进入人工确认流程；确认后真正执行前仍要再次校验。
+    """
+    if tool_name == "generate_tomorrow_plan":
+        return TomorrowPlanArgs(**arguments)
+    if tool_name == "generate_review_tasks":
+        return ReviewTasksArgs(**arguments)
+    if tool_name == "search_study_notes":
+        return SearchStudyNotesArgs(**arguments)
+    if tool_name == "save_review_tasks":
+        return SaveReviewTasksArgs(**arguments)
+
+    raise ValueError(f"未知工具：{tool_name}")
+
+
 def execute_study_tool(tool_name: str, arguments: dict) -> dict:
     """
     根据模型提出的工具名和参数，执行对应的后端工具。
@@ -116,16 +251,22 @@ def execute_study_tool(tool_name: str, arguments: dict) -> dict:
     模型只负责提出 tool_call，真正执行哪个函数由后端白名单决定。
     """
     if tool_name == "generate_tomorrow_plan":
-        args = TomorrowPlanArgs(**arguments)
+        args = validate_study_tool_arguments(tool_name, arguments)
         return generate_tomorrow_plan(
             available_hours=args.available_hours,
             weak_points=args.weak_points,
         )
     if tool_name == "generate_review_tasks":
-        args = ReviewTasksArgs(**arguments)
+        args = validate_study_tool_arguments(tool_name, arguments)
         return generate_review_tasks(
             weak_points=args.weak_points,
             task_count=args.task_count,
         )
+    if tool_name == "search_study_notes":
+        args = validate_study_tool_arguments(tool_name, arguments)
+        return search_study_notes(keyword=args.keyword)
+    if tool_name == "save_review_tasks":
+        args = validate_study_tool_arguments(tool_name, arguments)
+        return save_review_tasks(title=args.title, tasks=args.tasks)
 
     raise ValueError(f"未知工具：{tool_name}")

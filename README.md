@@ -713,3 +713,99 @@ tool_results[0].tool_name = generate_review_tasks
 ```text
 我在 AI 学习助手项目中实现了一个最小 Tool Calling 链路。后端先根据用户意图判断是否开放学习工具 schema，模型看到候选工具后可以返回 tool_calls。后端不会直接相信模型输出，而是通过 execute_study_tool 做工具白名单和 Pydantic 参数校验，再执行具体 Python 工具函数。工具结果会回填给模型，第二次模型调用再基于结果生成最终回答。这样既保留了模型的语义理解能力，又把真实执行权、安全边界和业务规则控制在后端。
 ```
+
+## Module29：工具调用错误与权限边界
+
+Module29 在 Module28 的 Tool Calling 最小链路上补充了安全边界。当前项目不再只关心“工具能不能被调用”，还会判断工具权限、工具状态、是否需要用户确认，以及工具失败时应该如何给前端和后端返回清晰信息。
+
+新增工具和能力：
+
+| 能力 | 说明 |
+|---|---|
+| 工具权限元信息 | 每个工具记录 `permission`、`requires_confirmation` 和说明 |
+| 只读工具 | `generate_tomorrow_plan`、`generate_review_tasks`、`search_study_notes` 可在参数合法后直接执行 |
+| 写入工具 | `save_review_tasks` 会修改系统状态，需要先返回 `pending_confirmation` |
+| 空结果语义 | `search_study_notes` 查询成功但无匹配时返回 `empty_result`，不当作系统失败 |
+| 工具确认接口 | 新增 `POST /tools/confirm`，用于确认或拒绝写入类工具 |
+| 参数防篡改 | 使用 `arguments_hash` 确认待执行参数没有被修改 |
+| 防重复执行 | 已处理的 `confirmation_id` 不能再次执行 |
+
+当前工具状态：
+
+| 状态 | 含义 |
+|---|---|
+| `executed` | 工具正常执行 |
+| `failed` | 工具参数错误或执行失败 |
+| `rejected` | 工具不允许执行、用户拒绝或确认无效 |
+| `empty_result` | 工具执行成功，但业务结果为空 |
+| `pending_confirmation` | 写入类工具等待用户确认 |
+
+写入类工具完整链路：
+
+```text
+用户请求保存复习任务
+-> 模型返回 save_review_tasks tool_call
+-> 后端校验工具名和参数
+-> 发现该工具 requires_confirmation = true
+-> 创建待确认操作快照
+-> 返回 confirmation_id、arguments_hash、expires_at
+-> 前端展示确认操作
+-> 用户调用 POST /tools/confirm
+-> 后端检查状态、过期时间、权限、arguments_hash 和参数 schema
+-> 后端执行 save_review_tasks 或拒绝执行
+```
+
+确认请求示例：
+
+```json
+{
+  "confirmation_id": "confirm_xxxxxxxx",
+  "approved": true
+}
+```
+
+确认成功返回示例：
+
+```json
+{
+  "success": true,
+  "message": "工具确认处理完成",
+  "data": {
+    "confirmation_id": "confirm_xxxxxxxx",
+    "tool_name": "save_review_tasks",
+    "permission": "write",
+    "execution_status": "executed",
+    "result": {
+      "tool_name": "save_review_tasks",
+      "title": "复习任务",
+      "saved_count": 2
+    }
+  }
+}
+```
+
+核心文件：
+
+| 文件 | 职责 |
+|---|---|
+| `app/tools/study_tools.py` | 工具权限元信息、参数 schema、工具函数和统一执行入口 |
+| `app/services/chat_service.py` | 执行 tool calls，区分状态，写入工具进入确认流程 |
+| `app/data/tool_confirmation_store.py` | 保存待确认工具操作，生成 `confirmation_id` 和 `arguments_hash` |
+| `app/schemas/tool_confirmation.py` | 定义工具确认接口的请求体和响应体 |
+| `app/services/tool_confirmation_service.py` | 处理确认、拒绝、过期、防重复、参数防篡改和最终执行 |
+| `app/routers/tools.py` | 提供 `POST /tools/confirm` 接口 |
+
+工程意义：
+
+1. 模型只有请求工具的权利，真正执行权仍然在后端。
+2. 工具必须经过白名单、权限和参数校验。
+3. 写入类工具必须先确认，不能被模型直接执行。
+4. 确认后仍要二次校验，防止重复提交、过期执行或参数篡改。
+5. `failed`、`rejected`、`empty_result` 分开表达，方便前端提示和后端排查。
+6. 当前机制为后续 Agent、MCP、数据库、文件系统和外部 API 工具调用打安全基础。
+
+面试表达：
+
+```text
+我在 Tool Calling 基础链路上继续补充了工具权限边界。后端会给每个工具定义 read、write、sensitive 等权限元信息，并通过白名单和 Pydantic schema 校验模型返回的 tool_call。只读工具可以在参数合法后直接执行；写入工具会先返回 pending_confirmation，让前端展示待确认操作。用户确认后，后端通过 confirmation_id 找回原操作，并用 arguments_hash 校验参数没有被改过，再检查状态、过期时间和参数 schema，最后才真正执行。工具结果会用 executed、failed、rejected、empty_result、pending_confirmation 等状态返回，避免把空结果、失败和拒绝混在一起。这套机制本质上是在给后续 Agent 的多步工具调用建立安全边界。
+```

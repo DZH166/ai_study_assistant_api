@@ -4,6 +4,9 @@ import json
 import time
 from collections.abc import Iterator
 
+from pydantic import ValidationError
+
+from app.data.tool_confirmation_store import create_pending_tool_operation
 from app.data.conversation_store import (
     ConversationNotFoundError,
     append_message,
@@ -21,7 +24,12 @@ from app.services.memory_service import (
     build_summary_memory_message,
     refresh_summary_memory,
 )
-from app.tools.study_tools import STUDY_TOOL_SCHEMAS, execute_study_tool
+from app.tools.study_tools import (
+    STUDY_TOOL_SCHEMAS,
+    execute_study_tool,
+    get_study_tool_metadata,
+    validate_study_tool_arguments,
+)
 
 
 STREAM_CHUNK_SIZE = 12
@@ -130,14 +138,92 @@ def execute_tool_calls(tool_calls: list[dict]) -> list[dict]:
         tool_name = tool_call.get("name")
         arguments = tool_call.get("arguments") or {}
         if not tool_name or not isinstance(arguments, dict):
-            raise ValueError("工具调用缺少合法的 name 或 arguments")
+            tool_results.append(
+                {
+                    "tool_call_id": tool_call.get("id"),
+                    "tool_name": tool_name,
+                    "permission": "unknown",
+                    "requires_confirmation": False,
+                    "execution_status": "failed",
+                    "arguments": arguments,
+                    "result": None,
+                    "error_code": "TOOL_CALL_INVALID",
+                    "error_message": "工具调用缺少合法的 name 或 arguments",
+                }
+            )
+            continue
 
+        try:
+            metadata = get_study_tool_metadata(tool_name)
+            validated_args = validate_study_tool_arguments(tool_name=tool_name, arguments=arguments)
+            normalized_arguments = validated_args.model_dump()
+            if metadata["requires_confirmation"]:
+                pending_operation = create_pending_tool_operation(
+                    tool_name=tool_name,
+                    arguments=normalized_arguments,
+                    permission=metadata["permission"],
+                )
+                tool_results.append(
+                    {
+                        "tool_call_id": tool_call.get("id"),
+                        "tool_name": tool_name,
+                        "permission": metadata["permission"],
+                        "requires_confirmation": True,
+                        "execution_status": "pending_confirmation",
+                        "arguments": normalized_arguments,
+                        "confirmation_id": pending_operation.confirmation_id,
+                        "arguments_hash": pending_operation.arguments_hash,
+                        "expires_at": pending_operation.expires_at,
+                        "result": None,
+                        "confirmation_message": "该工具会修改系统状态，需要用户确认后才能执行。",
+                    }
+                )
+                continue
+
+            result = execute_study_tool(tool_name=tool_name, arguments=normalized_arguments)
+        except ValidationError as exc:
+            metadata = get_study_tool_metadata(tool_name)
+            tool_results.append(
+                {
+                    "tool_call_id": tool_call.get("id"),
+                    "tool_name": tool_name,
+                    "permission": metadata["permission"],
+                    "requires_confirmation": metadata["requires_confirmation"],
+                    "execution_status": "failed",
+                    "arguments": arguments,
+                    "result": None,
+                    "error_code": "TOOL_ARGUMENT_INVALID",
+                    "error_message": "工具参数不合法",
+                    "error_detail": exc.errors(),
+                }
+            )
+            continue
+        except ValueError as exc:
+            tool_results.append(
+                {
+                    "tool_call_id": tool_call.get("id"),
+                    "tool_name": tool_name,
+                    "permission": "unknown",
+                    "requires_confirmation": False,
+                    "execution_status": "rejected",
+                    "arguments": arguments,
+                    "result": None,
+                    "error_code": "TOOL_NOT_ALLOWED",
+                    "error_message": str(exc),
+                }
+            )
+            continue
+
+        execution_status = "empty_result" if result.get("matches") == [] else "executed"
         tool_results.append(
             {
                 "tool_call_id": tool_call.get("id"),
                 "tool_name": tool_name,
+                "permission": metadata["permission"],
+                "requires_confirmation": metadata["requires_confirmation"],
+                "execution_status": execution_status,
                 "arguments": arguments,
-                "result": execute_study_tool(tool_name=tool_name, arguments=arguments),
+                "result": result,
             }
         )
 

@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.routers import chat, extract
+from app.routers import chat, extract, tools
 from app.utils.response import success_response
 
 
@@ -29,6 +29,7 @@ app.add_middleware(
 # main.py 是主应用入口，不应该堆业务细节。
 app.include_router(chat.router)
 app.include_router(extract.router)
+app.include_router(tools.router)
 
 
 @app.get("/")
