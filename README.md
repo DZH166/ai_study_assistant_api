@@ -1,5 +1,123 @@
 # AI Study Assistant API
 
+## 项目定位
+
+`AI Study Assistant API` 是一个具备工程化能力的 AI 学习陪跑助手后端。项目从单一 `/chat` 接口逐步演进为一个可运行、可演示、可扩展的 AI 应用服务，覆盖多场景 Prompt、结构化输出、多轮对话、摘要记忆、SSE 流式输出、Tool Calling 和工具权限边界。
+
+这个项目的重点不是“简单调一次大模型 API”，而是把大模型能力封装成稳定的后端服务：
+
+```text
+前端请求
+-> FastAPI router
+-> Pydantic schema 校验
+-> service 编排业务流程
+-> prompt / memory / tool / llm_client 分层协作
+-> 统一响应给前端
+```
+
+## 核心功能亮点
+
+| 功能 | 说明 |
+|---|---|
+| 多场景聊天接口 | `/chat` 支持学习助手、面试助手、总结助手三种 Prompt 场景 |
+| 结构化数据提取 | `/extract/study-note` 将学习笔记提取为核心知识点、薄弱点、复习建议、抽问题和面试题 |
+| 模型输出修复 | 对结构化输出进行 JSON 解析、Pydantic 校验和有限 repair |
+| 多轮对话 | 使用 `conversation_id` 管理会话历史 |
+| 摘要记忆 | 对较早历史压缩为 `summary_memory`，降低上下文成本 |
+| 本地持久化 | 使用 JSON 文件保存会话，服务重启后可恢复历史 |
+| SSE 流式输出 | `/chat/stream` 通过 `text/event-stream` 分段返回回答 |
+| 前端 Demo | `web_demo/index.html` 支持普通聊天和流式聊天联调 |
+| Tool Calling | 模型可请求后端学习工具生成计划、复习任务或查询笔记 |
+| 工具权限边界 | 只读工具可直接执行，写入工具需要 `pending_confirmation` 和 `/tools/confirm` |
+
+## 技术栈
+
+当前已实现：
+
+| 技术 | 用途 |
+|---|---|
+| Python | 后端主语言 |
+| FastAPI | HTTP API 服务、自动接口文档、请求响应处理 |
+| Pydantic | 请求体、响应体、工具参数、模型输出结构校验 |
+| httpx | OpenAI-compatible 模型 HTTP 调用 |
+| python-dotenv | `.env` 环境变量管理 |
+| SSE / StreamingResponse | 流式响应 |
+| 原生 HTML/CSS/JavaScript | 轻量前端 Demo 和接口联调 |
+| JSON 文件存储 | 会话历史本地持久化 |
+
+当前未宣称已完成，但后续可升级：
+
+| 技术 | 当前状态 |
+|---|---|
+| asyncio / async httpx | 当前 v1 重点是工程链路和流式体验，后续可把真实模型调用改为异步并发 |
+| LangChain / LangGraph | 当前 v1 先手写底层链路，后续 RAG 和 Agent 阶段再引入框架对照 |
+
+## 后端分层架构
+
+```mermaid
+flowchart TD
+    A["Frontend Demo / API Client"] --> B["routers"]
+    B --> C["schemas"]
+    B --> D["services"]
+    D --> E["prompts"]
+    D --> F["memory_service"]
+    D --> G["tools"]
+    D --> H["llm_client"]
+    D --> I["data / storage"]
+    H --> J["Mock LLM or OpenAI-compatible API"]
+```
+
+| 分层 | 职责 |
+|---|---|
+| `routers` | HTTP 入口层，负责接收请求、调用 service、返回统一响应 |
+| `schemas` | 数据结构层，负责请求体、响应体、工具确认体、结构化输出字段校验 |
+| `services` | 业务编排层，负责组织 messages、调用模型、处理记忆、工具调用和响应组装 |
+| `prompts` | Prompt 模板层，负责不同场景 system prompt、结构化提取 prompt 和 repair prompt |
+| `llm_client` | 模型适配层，负责 mock/真实模型切换、HTTP 请求、usage 提取和错误映射 |
+| `tools` | 工具能力层，负责 Tool Schema、工具参数校验、工具函数和权限元信息 |
+| `data` | 数据访问层，负责会话存储、JSON 持久化、工具确认快照 |
+| `utils` | 通用工具层，负责统一响应和模型输出解析 |
+
+## 核心接口列表
+
+| Method | Path | 作用 |
+|---|---|---|
+| `GET` | `/` | 项目入口，返回文档地址和安全配置摘要 |
+| `GET` | `/health` | 健康检查，确认服务可用 |
+| `POST` | `/chat` | 普通聊天接口，支持多场景 Prompt、多轮对话、记忆压缩和 Tool Calling |
+| `POST` | `/chat/stream` | SSE 流式聊天接口，按 `start/metadata/chunk/done/error` 事件返回 |
+| `POST` | `/extract/study-note` | 学习笔记结构化提取接口 |
+| `POST` | `/tools/confirm` | 写入类工具确认接口，用于批准或拒绝 `pending_confirmation` 操作 |
+
+## 项目演示顺序
+
+建议面试展示时按这个顺序演示：
+
+```text
+1. GET /health
+2. POST /chat 普通聊天
+3. POST /extract/study-note 结构化提取
+4. POST /chat/stream SSE 流式输出
+5. POST /chat 触发 Tool Calling
+6. POST /tools/confirm 确认写入类工具
+```
+
+## 简历表达
+
+```text
+AI 学习陪跑助手 v1：基于 FastAPI 构建 AI 应用后端，支持多场景 Prompt、结构化输出、多轮对话、摘要记忆、SSE 流式响应、Tool Calling 和工具权限边界。项目采用 router/schema/service/llm_client/tools/data 分层架构，将大模型调用、工具执行、会话记忆和响应包装解耦，沉淀为可演示、可扩展的 AI 应用工程骨架。
+```
+
+## 当前版本边界
+
+1. 当前 v1 使用 JSON 文件做本地持久化，适合学习和演示；生产环境应升级到数据库或 Redis。
+2. 当前 v1 先手写 Tool Calling 底层链路；LangChain/LangGraph 会在后续 RAG 和 Agent 阶段引入。
+3. 当前 v1 的流式输出先跑通 SSE 接口和前端接收链路；真实模型 token streaming 和 async 并发调用会在后续模块继续升级。
+
+---
+
+## 学习演进记录
+
 本项目从 `module15_chat_api` 演进而来，当前定位是 `ai_study_assistant_api` 的第一版后端骨架。
 
 它的目标不是只做一个普通聊天接口，而是逐步升级成 AI 学习陪跑助手，支持多场景 Prompt、结构化输出、多轮上下文、流式响应、工具调用和学习记录管理。
