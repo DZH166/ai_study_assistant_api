@@ -366,8 +366,16 @@
             <code id="model">-</code>
           </div>
           <div class="meta-item">
+            <small>prompt scene</small>
+            <code id="currentPromptScene">-</code>
+          </div>
+          <div class="meta-item">
             <small>usage</small>
             <code id="usage">-</code>
+          </div>
+          <div class="meta-item">
+            <small>history rounds</small>
+            <code id="historyRounds">-</code>
           </div>
           <div class="meta-item">
             <small>状态</small>
@@ -401,7 +409,9 @@
       conversationId: document.querySelector("#conversationId"),
       conversationLabel: document.querySelector("#conversationLabel"),
       model: document.querySelector("#model"),
+      currentPromptScene: document.querySelector("#currentPromptScene"),
       usage: document.querySelector("#usage"),
+      historyRounds: document.querySelector("#historyRounds"),
       status: document.querySelector("#status"),
       history: document.querySelector("#history"),
     };
@@ -453,8 +463,16 @@
         els.model.textContent = data.model;
       }
 
+      if (data.current_prompt_scene) {
+        els.currentPromptScene.textContent = data.current_prompt_scene;
+      }
+
       if (data.usage) {
         els.usage.textContent = JSON.stringify(data.usage);
+      }
+
+      if (data.history_rounds !== undefined) {
+        els.historyRounds.textContent = data.history_rounds;
       }
     }
 

@@ -105,6 +105,7 @@ class ChatResponse(BaseModel):
     model: str
     usage: dict
     messages_count: int
+    current_prompt_scene: str = Field(description="本次请求实际使用的 Prompt 场景")
     history_rounds: int = Field(default=0, description="当前会话已保存的轮数")
     stored_messages_count: int = Field(default=0, description="当前会话已保存的消息条数")
     memory_summary: str | None = Field(default=None, description="当前会话的摘要记忆")
@@ -112,5 +113,8 @@ class ChatResponse(BaseModel):
     memory_summary_updated: bool = Field(default=False, description="本次调用是否更新了摘要记忆")
     memory_summary_failed: bool = Field(default=False, description="本次调用是否尝试更新摘要但失败")
     memory_summary_error: str | None = Field(default=None, description="摘要记忆更新失败原因")
+    tool_used: bool = Field(default=False, description="本次回答是否使用了工具调用")
+    tool_calls_count: int = Field(default=0, description="本次回答执行的工具调用数量")
+    tool_results: list[dict] = Field(default_factory=list, description="工具执行结果，便于调试和前端展示")
     fallback_used: bool = False
     fallback_reason: str | None = None

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import json
+import re
 
 from app.schemas.chat import ChatMessage
 
@@ -93,10 +94,116 @@ def build_mock_memory_summary_answer(latest_user_message: str) -> str:
     )
 
 
+def _extract_available_hours(text: str) -> float:
+    """
+    从用户文本中提取学习时长。
+
+    mock 只做教学演示，不追求覆盖所有中文表达。
+    """
+    match = re.search(r"(\d+(?:\.\d+)?)\s*(?:小时|h|H)", text)
+    if not match:
+        return 3
+    return float(match.group(1))
+
+
+def _extract_weak_points(text: str) -> list[str]:
+    weak_points = []
+    known_points = ["Tool Calling", "tool calling", "代码阅读", "SSE", "RAG", "Agent", "Prompt", "FastAPI"]
+
+    for point in known_points:
+        if point in text:
+            weak_points.append(point)
+
+    return weak_points or ["当前模块核心链路"]
+
+
+def build_mock_tool_call(latest_user_message: str, tools: list[dict] | None) -> list[dict]:
+    """
+    模拟模型提出工具调用请求。
+
+    真实模型会根据 tools schema 自己决定是否返回 tool_calls；
+    mock 通过关键词模拟这个过程，方便我们先跑通后端链路。
+    """
+    if not tools:
+        return []
+
+    wants_review_tasks = any(keyword in latest_user_message for keyword in ["复习任务", "薄弱", "复习"])
+    if wants_review_tasks:
+        return [
+            {
+                "id": "mock_tool_call_1",
+                "name": "generate_review_tasks",
+                "arguments": {
+                    "weak_points": _extract_weak_points(latest_user_message),
+                    "task_count": 3,
+                },
+            }
+        ]
+
+    wants_plan = any(keyword in latest_user_message for keyword in ["学习计划", "明天", "安排", "计划"])
+    if not wants_plan:
+        return []
+
+    return [
+        {
+            "id": "mock_tool_call_1",
+            "name": "generate_tomorrow_plan",
+            "arguments": {
+                "available_hours": _extract_available_hours(latest_user_message),
+                "weak_points": _extract_weak_points(latest_user_message),
+            },
+        }
+    ]
+
+
+def build_mock_tool_final_answer(latest_user_message: str) -> str:
+    """
+    根据工具结果生成最终回答。
+
+    这里模拟“工具结果回填给模型后，模型再组织自然语言答案”的过程。
+    """
+    marker = "TOOL_RESULTS_JSON:"
+    if marker not in latest_user_message:
+        return f"这是 mock 模型回答：{latest_user_message}"
+
+    raw_json = latest_user_message.split(marker, 1)[1].strip()
+    try:
+        tool_results = json.loads(raw_json)
+    except json.JSONDecodeError:
+        return "工具结果解析失败，请检查后端 tool result 回填格式。"
+
+    if not tool_results:
+        return "没有可用的工具结果，暂时无法生成学习计划。"
+
+    result = tool_results[0]["result"]
+    if result["tool_name"] == "generate_review_tasks":
+        task_lines = [
+            f"已根据薄弱点生成 {result['task_count']} 个复习任务。",
+            f"薄弱点：{', '.join(result['weak_points'])}。",
+            "复习任务：",
+        ]
+        for item in result["tasks"]:
+            task_lines.append(
+                f"- 任务 {item['task_id']}：{item['task']} 验收标准：{item['acceptance']}"
+            )
+        return "\n".join(task_lines)
+
+    plan_lines = [
+        f"明天可用学习时间：{result['available_hours']} 小时。",
+        f"重点薄弱点：{', '.join(result['focus_points'])}。",
+        "建议安排：",
+    ]
+    for item in result["plan"]:
+        plan_lines.append(f"- {item['stage']}：{item['minutes']} 分钟，{item['task']}")
+
+    return "\n".join(plan_lines)
+
+
 def call_mock_llm(
     messages: list[ChatMessage],
     temperature: float,
     model_name: str,
+    tools: list[dict] | None = None,
 ) -> dict:
     """
     模拟大模型调用。
@@ -111,7 +218,12 @@ def call_mock_llm(
     latest_user_message = messages[-1].content
     system_prompt = messages[0].content if messages else ""
 
-    if "JSON 输出修复器" in system_prompt:
+    tool_calls = build_mock_tool_call(latest_user_message, tools)
+    if tool_calls:
+        answer = ""
+    elif latest_user_message.startswith("TOOL_RESULTS_JSON:"):
+        answer = build_mock_tool_final_answer(latest_user_message)
+    elif "JSON 输出修复器" in system_prompt:
         answer = build_mock_repair_answer(latest_user_message)
     elif "MEMORY_SUMMARIZER" in system_prompt:
         answer = build_mock_memory_summary_answer(latest_user_message)
@@ -123,7 +235,7 @@ def call_mock_llm(
             f"{latest_user_message}。当前 temperature={temperature}。"
         )
 
-    return {
+    result = {
         "answer": answer,
         "model": model_name,
         "usage": {
@@ -132,3 +244,7 @@ def call_mock_llm(
             "total_tokens": len(str(messages)) + len(answer),
         },
     }
+    if tool_calls:
+        result["tool_calls"] = tool_calls
+
+    return result

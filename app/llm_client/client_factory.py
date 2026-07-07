@@ -7,7 +7,7 @@ from app.llm_client.openai_compatible_client import call_openai_compatible_llm
 from app.schemas.chat import ChatMessage
 
 
-def call_llm(messages: list[ChatMessage], temperature: float) -> dict:
+def call_llm(messages: list[ChatMessage], temperature: float, tools: list[dict] | None = None) -> dict:
     """
     统一的大模型调用入口。
 
@@ -20,6 +20,7 @@ def call_llm(messages: list[ChatMessage], temperature: float) -> dict:
             messages=messages,
             temperature=temperature,
             model_name=settings.llm_model_name,
+            tools=tools,
         )
 
     try:
@@ -27,6 +28,7 @@ def call_llm(messages: list[ChatMessage], temperature: float) -> dict:
             messages=messages,
             temperature=temperature,
             settings=settings,
+            tools=tools,
         )
     except LLMClientError as exc:
         if not should_use_mock_fallback(
@@ -40,6 +42,7 @@ def call_llm(messages: list[ChatMessage], temperature: float) -> dict:
             messages=messages,
             temperature=temperature,
             model_name=settings.llm_model_name,
+            tools=tools,
         )
         fallback_result["model"] = f"fallback:{fallback_result['model']}"
         fallback_result["fallback_used"] = True

@@ -21,6 +21,7 @@ app/
   schemas/chat.py         请求体和响应体结构，Pydantic 在这里做字段校验
   services/chat_service.py 聊天业务流程，负责组装 messages 并调用模型客户端
   services/memory_service.py 会话记忆压缩服务，负责生成和包装 summary memory
+  tools/study_tools.py     学习工具层，负责 Tool Schema、工具参数校验和工具函数执行
   llm_client/client_factory.py 统一模型调用入口，根据配置决定使用 mock 还是真实模型
   llm_client/mock_client.py 模拟大模型调用，后续可替换成真实模型 API
   llm_client/openai_compatible_client.py 真实 OpenAI-compatible HTTP 调用客户端
@@ -617,4 +618,98 @@ http://127.0.0.1:8000
 
 ```text
 我为 AI 学习助手补充了一个轻量前端 demo，用原生 HTML/CSS/JS 调用 FastAPI 后端。页面支持普通 /chat JSON 响应和 /chat/stream SSE 流式响应，能够展示 answer、conversation_id、model、usage 等关键字段。这个 demo 的价值是把后端 API 能力变成可演示的 AI 应用链路，也方便截图、README 展示和面试讲解。
+```
+
+## Module28：Tool Calling 基础
+
+Module28 新增了最小 Tool Calling 链路，让 AI 学习助手不再只是直接回答问题，而是可以在需要时请求后端工具生成学习计划或复习任务。
+
+Tool Calling 的核心不是“模型自己执行工具”，而是：
+
+```text
+模型提出工具调用请求
+-> 后端校验工具名和参数
+-> 后端执行白名单内的 Python 工具函数
+-> 工具结果回填给模型
+-> 模型基于工具结果生成最终回答
+```
+
+当前新增的学习工具：
+
+| 工具 | 作用 |
+|---|---|
+| `generate_tomorrow_plan` | 根据明天可用学习时间和薄弱点生成学习计划 |
+| `generate_review_tasks` | 根据薄弱点生成可执行复习任务 |
+
+核心文件：
+
+| 文件 | 职责 |
+|---|---|
+| `app/tools/study_tools.py` | 定义工具参数模型、`STUDY_TOOL_SCHEMAS`、工具函数和 `execute_study_tool` |
+| `app/services/chat_service.py` | 判断是否开放学习工具菜单，处理 `tool_calls`，执行工具并回填工具结果 |
+| `app/llm_client/mock_client.py` | 在 mock 模式下模拟模型返回 `tool_calls`，方便无真实 API Key 时测试链路 |
+| `app/llm_client/openai_compatible_client.py` | 支持把 `tools` 发送给 OpenAI-compatible 模型，并解析返回的 `tool_calls` |
+
+当前 Tool Calling 链路：
+
+```text
+router 接收 POST /chat
+-> ChatRequest 校验请求体
+-> service 组装 messages
+-> should_enable_study_tools 判断是否开放 STUDY_TOOL_SCHEMAS
+-> 第一次 call_llm，让模型判断是否返回 tool_calls
+-> execute_tool_calls 执行模型请求的工具
+-> execute_study_tool 校验工具名和参数，并调用具体 Python 工具
+-> tool_results 回填给模型
+-> 第二次 call_llm 生成最终 answer
+-> ChatResponse 返回 tool_used、tool_calls_count、tool_results 等可观测字段
+```
+
+测试示例：
+
+```json
+{
+  "message": "我明天有3小时，薄弱点是 Tool Calling 和代码阅读，帮我安排学习计划",
+  "mode": "study",
+  "temperature": 0.2
+}
+```
+
+预期行为：
+
+```text
+tool_used = true
+tool_calls_count = 1
+tool_results[0].tool_name = generate_tomorrow_plan
+```
+
+复习任务示例：
+
+```json
+{
+  "message": "帮我根据薄弱点 Tool Calling 和代码阅读生成复习任务",
+  "mode": "study",
+  "temperature": 0.2
+}
+```
+
+预期行为：
+
+```text
+tool_used = true
+tool_results[0].tool_name = generate_review_tasks
+```
+
+工程意义：
+
+1. `service` 不直接堆具体工具逻辑，只负责工具调用流程编排。
+2. `tools` 层负责具体工具能力，后续可以继续扩展 RAG 检索、学习记录查询、文件分析等工具。
+3. `should_enable_study_tools` 是轻量工具选择器，避免每次普通聊天都把所有工具菜单发给模型。
+4. `execute_study_tool` 是安全执行关口，避免模型随意调用不存在或危险工具。
+5. `tool_results` 返回到响应中，方便调试、前端展示和面试讲解。
+
+面试表达：
+
+```text
+我在 AI 学习助手项目中实现了一个最小 Tool Calling 链路。后端先根据用户意图判断是否开放学习工具 schema，模型看到候选工具后可以返回 tool_calls。后端不会直接相信模型输出，而是通过 execute_study_tool 做工具白名单和 Pydantic 参数校验，再执行具体 Python 工具函数。工具结果会回填给模型，第二次模型调用再基于结果生成最终回答。这样既保留了模型的语义理解能力，又把真实执行权、安全边界和业务规则控制在后端。
 ```

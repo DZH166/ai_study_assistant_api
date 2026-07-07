@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import json
 import time
 from collections.abc import Iterator
 
@@ -20,6 +21,7 @@ from app.services.memory_service import (
     build_summary_memory_message,
     refresh_summary_memory,
 )
+from app.tools.study_tools import STUDY_TOOL_SCHEMAS, execute_study_tool
 
 
 STREAM_CHUNK_SIZE = 12
@@ -88,6 +90,112 @@ def prepare_conversation(request: ChatRequest) -> tuple[str, list[MessageItem]]:
     return conversation.conversation_id, []
 
 
+def should_enable_study_tools(request: ChatRequest) -> bool:
+    """
+    判断本次请求是否需要开放学习工具菜单。
+
+    Module28 先用关键词做最小版工具选择；
+    后续工具变多后，可以拆到 services/tool_selector.py。
+    """
+    message = request.current_message()
+    keywords = ["学习计划", "明天", "安排", "计划", "复习任务", "复习", "薄弱"]
+    return any(keyword in message for keyword in keywords)
+
+
+def combine_usage(first_usage: dict, second_usage: dict) -> dict:
+    """
+    合并两次模型调用的 usage。
+
+    Tool Calling 常见流程会调用两次模型：
+    1. 第一次让模型判断是否需要工具
+    2. 第二次让模型基于工具结果生成最终回答
+    """
+    keys = set(first_usage) | set(second_usage)
+    combined = {}
+    for key in keys:
+        first_value = first_usage.get(key, 0)
+        second_value = second_usage.get(key, 0)
+        combined[key] = first_value + second_value if isinstance(first_value, int) and isinstance(second_value, int) else second_value
+    return combined
+
+
+def execute_tool_calls(tool_calls: list[dict]) -> list[dict]:
+    """
+    执行模型提出的工具调用请求。
+
+    这里是安全边界：模型只能提出请求，后端通过白名单和参数校验后才执行。
+    """
+    tool_results = []
+    for tool_call in tool_calls:
+        tool_name = tool_call.get("name")
+        arguments = tool_call.get("arguments") or {}
+        if not tool_name or not isinstance(arguments, dict):
+            raise ValueError("工具调用缺少合法的 name 或 arguments")
+
+        tool_results.append(
+            {
+                "tool_call_id": tool_call.get("id"),
+                "tool_name": tool_name,
+                "arguments": arguments,
+                "result": execute_study_tool(tool_name=tool_name, arguments=arguments),
+            }
+        )
+
+    return tool_results
+
+
+def build_tool_result_message(tool_results: list[dict]) -> ChatMessage:
+    """
+    把工具执行结果回填给模型。
+
+    当前 Module28 先用普通 user 消息承载工具结果，重点理解“结果回填”这一步。
+    后续接真实工具协议时，可以升级为供应商标准 tool message。
+    """
+    return ChatMessage(
+        role="user",
+        content="TOOL_RESULTS_JSON:\n" + json.dumps(tool_results, ensure_ascii=False),
+    )
+
+
+def complete_answer_with_tools(
+    messages: list[ChatMessage],
+    first_llm_result: dict,
+    temperature: float,
+) -> tuple[dict, list[dict], list[ChatMessage]]:
+    """
+    如果模型提出 tool_calls，则执行工具，并再次调用模型生成最终回答。
+    """
+    tool_calls = first_llm_result.get("tool_calls") or []
+    if not tool_calls:
+        return first_llm_result, [], messages
+
+    try:
+        tool_results = execute_tool_calls(tool_calls)
+    except Exception as exc:
+        raise LLMClientError(
+            message="工具调用失败",
+            code="TOOL_EXECUTION_FAILED",
+            status_code=500,
+            detail=str(exc),
+        ) from exc
+
+    tool_messages = [
+        ChatMessage(
+            role="assistant",
+            content="模型请求调用工具：" + json.dumps(tool_calls, ensure_ascii=False),
+        ),
+        build_tool_result_message(tool_results),
+    ]
+    final_messages = messages + tool_messages
+    final_llm_result = call_llm(messages=final_messages, temperature=temperature)
+    final_llm_result["usage"] = combine_usage(
+        first_llm_result.get("usage", {}),
+        final_llm_result.get("usage", {}),
+    )
+
+    return final_llm_result, tool_results, final_messages
+
+
 def chat_with_ai(request: ChatRequest) -> ChatResponse:
     """
     聊天业务主流程。
@@ -112,7 +220,17 @@ def chat_with_ai(request: ChatRequest) -> ChatResponse:
         history=history,
         memory_summary_result=memory_summary_result,
     )
-    llm_result = call_llm(messages=messages, temperature=request.temperature)
+    tools = STUDY_TOOL_SCHEMAS if should_enable_study_tools(request) else None
+    first_llm_result = call_llm(
+        messages=messages,
+        temperature=request.temperature,
+        tools=tools,
+    )
+    llm_result, tool_results, final_messages = complete_answer_with_tools(
+        messages=messages,
+        first_llm_result=first_llm_result,
+        temperature=request.temperature,
+    )
 
     append_message(conversation_id, role="user", content=current_message)
     append_message(conversation_id, role="assistant", content=llm_result["answer"])
@@ -122,7 +240,8 @@ def chat_with_ai(request: ChatRequest) -> ChatResponse:
         conversation_id=conversation_id,
         model=llm_result["model"],
         usage=llm_result["usage"],
-        messages_count=len(messages),
+        messages_count=len(final_messages),
+        current_prompt_scene=request.current_prompt_scene(),
         history_rounds=count_rounds(conversation_id),
         stored_messages_count=count_messages(conversation_id),
         memory_summary=memory_summary_result.summary_memory,
@@ -130,6 +249,9 @@ def chat_with_ai(request: ChatRequest) -> ChatResponse:
         memory_summary_updated=memory_summary_result.updated,
         memory_summary_failed=memory_summary_result.failed,
         memory_summary_error=memory_summary_result.error,
+        tool_used=bool(tool_results),
+        tool_calls_count=len(tool_results),
+        tool_results=tool_results,
         fallback_used=llm_result.get("fallback_used", False),
         fallback_reason=llm_result.get("fallback_reason"),
     )
@@ -154,6 +276,7 @@ def stream_chat_events(request: ChatRequest) -> Iterator[dict]:
     """
     try:
         current_message = request.current_message()
+        current_prompt_scene = request.current_prompt_scene()
         conversation_id, history = prepare_conversation(request)
         memory_summary_result = refresh_summary_memory(conversation_id)
         messages = build_messages(
@@ -166,6 +289,7 @@ def stream_chat_events(request: ChatRequest) -> Iterator[dict]:
             "event": "start",
             "data": {
                 "conversation_id": conversation_id,
+                "current_prompt_scene": current_prompt_scene,
                 "messages_count": len(messages),
                 "memory_summary_used": memory_summary_result.used,
             },
