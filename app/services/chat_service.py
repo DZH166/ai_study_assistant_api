@@ -34,6 +34,7 @@ from app.tools.study_tools import (
 
 STREAM_CHUNK_SIZE = 12
 STREAM_DELAY_SECONDS = 0.05
+MAX_TOOL_CALLS_PER_REQUEST = 5
 
 
 def convert_history_to_chat_messages(history: list[MessageItem]) -> list[ChatMessage]:
@@ -254,6 +255,13 @@ def complete_answer_with_tools(
     tool_calls = first_llm_result.get("tool_calls") or []
     if not tool_calls:
         return first_llm_result, [], messages
+    if len(tool_calls) > MAX_TOOL_CALLS_PER_REQUEST:
+        raise LLMClientError(
+            message=f"单次请求工具调用次数超过上限（最多 {MAX_TOOL_CALLS_PER_REQUEST} 次）",
+            code="TOOL_CALLS_LIMIT_EXCEEDED",
+            status_code=429,
+            detail=f"模型请求了 {len(tool_calls)} 次工具调用，超过最大限制 {MAX_TOOL_CALLS_PER_REQUEST}",
+        )
 
     try:
         tool_results = execute_tool_calls(tool_calls)
