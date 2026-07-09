@@ -29,6 +29,9 @@
 | 前端 Demo | `web_demo/index.html` 支持普通聊天和流式聊天联调 |
 | Tool Calling | 模型可请求后端学习工具生成计划、复习任务或查询笔记 |
 | 工具权限边界 | 只读工具可直接执行，写入工具需要 `pending_confirmation` 和 `/tools/confirm` |
+| 真实 LLM 联调 | 已接入 DeepSeek（OpenAI-compatible），`USE_MOCK_LLM=false` 即可切换，返回真实 answer/usage |
+| 供应商适配层 | `ProviderAdapter` 把供应商差异（tool_choice、stream、headers）封装为配置，切换供应商只需改 `.env` |
+| 三层安全防护 | System Prompt 边界声明（防 Prompt Injection）、API Key 日志脱敏（`safe_dict` 只暴露 has_api_key）、工具调用次数限制（MAX=5，超限返回 429）|
 
 ## 技术栈
 
@@ -44,6 +47,7 @@
 | SSE / StreamingResponse | 流式响应 |
 | 原生 HTML/CSS/JavaScript | 轻量前端 Demo 和接口联调 |
 | JSON 文件存储 | 会话历史本地持久化 |
+| ProviderAdapter | 供应商适配层，封装 tool_choice/stream/header 差异，一键切换供应商 |
 
 当前未宣称已完成，但后续可升级：
 
@@ -64,7 +68,8 @@ flowchart TD
     D --> G["tools"]
     D --> H["llm_client"]
     D --> I["data / storage"]
-    H --> J["Mock LLM or OpenAI-compatible API"]
+    H --> K["provider_adapter"]
+    K --> J["Mock LLM or OpenAI-compatible API"]
 ```
 
 | 分层 | 职责 |
@@ -105,7 +110,7 @@ flowchart TD
 ## 简历表达
 
 ```text
-AI 学习陪跑助手 v1：基于 FastAPI 构建 AI 应用后端，支持多场景 Prompt、结构化输出、多轮对话、摘要记忆、SSE 流式响应、Tool Calling 和工具权限边界。项目采用 router/schema/service/llm_client/tools/data 分层架构，将大模型调用、工具执行、会话记忆和响应包装解耦，沉淀为可演示、可扩展的 AI 应用工程骨架。
+AI 学习陪跑助手 v1：基于 FastAPI 构建 AI 应用后端，支持多场景 Prompt、结构化输出、多轮对话、摘要记忆、SSE 流式响应、Tool Calling 和工具权限边界。已接入 DeepSeek 真实 LLM API（OpenAI-compatible），通过 ProviderAdapter 实现供应商切换只需改 .env，并落地三层安全防护（System Prompt 边界、API Key 脱敏、工具调用次数限制）。项目采用 router/schema/service/llm_client/tools/data 分层架构，将大模型调用、工具执行、会话记忆和响应包装解耦，沉淀为可演示、可扩展的 AI 应用工程骨架。
 ```
 
 ## 当前版本边界
@@ -143,6 +148,7 @@ app/
   llm_client/client_factory.py 统一模型调用入口，根据配置决定使用 mock 还是真实模型
   llm_client/mock_client.py 模拟大模型调用，后续可替换成真实模型 API
   llm_client/openai_compatible_client.py 真实 OpenAI-compatible HTTP 调用客户端
+  llm_client/provider_adapter.py       供应商适配层，封装 tool_choice/stream/header 差异
   llm_client/llm_error_handler.py 模型调用错误映射，把供应商错误转换成安全响应
   utils/response.py       统一响应格式
 web_demo/

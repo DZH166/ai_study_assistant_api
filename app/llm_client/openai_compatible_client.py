@@ -11,6 +11,7 @@ from app.llm_client.llm_error_handler import (
     map_request_error,
     map_response_parse_error,
 )
+from app.llm_client.provider_adapter import get_adapter
 from app.schemas.chat import ChatMessage
 
 
@@ -35,8 +36,12 @@ def _build_payload(
         "temperature": temperature,
     }
     if tools:
+        adapter = get_adapter(settings.llm_provider)
         payload["tools"] = tools
-        payload["tool_choice"] = "auto"
+        if adapter.tool_choice_auto is not None:
+            payload["tool_choice"] = adapter.tool_choice_auto
+        if adapter.requires_stream_false:
+            payload["stream"] = False
 
     return payload
 
@@ -48,10 +53,13 @@ def _build_headers(settings: Settings) -> dict:
     Authorization 用于证明你有权限调用模型；
     Content-Type 告诉对方这次请求体是 JSON。
     """
-    return {
+    adapter = get_adapter(settings.llm_provider)
+    headers = {
         "Authorization": f"Bearer {settings.llm_api_key}",
         "Content-Type": "application/json",
     }
+    headers.update(adapter.extra_headers)
+    return headers
 
 
 def _build_chat_completions_url(base_url: str) -> str:
