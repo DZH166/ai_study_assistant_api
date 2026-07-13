@@ -218,6 +218,16 @@ app/llm_client/openai_compatible_client.py
 python -m uvicorn app.main:app --reload
 ```
 
+也可以使用包级启动入口（默认使用 `8001` 端口，避免和常用的 `8000` 开发服务冲突）：
+
+```bash
+python -m app
+```
+
+`python -m app` 会自动执行 `app/__main__.py`，而该文件仍然通过
+`app.main:app` 加载同一个 FastAPI 应用。它只是另一种清晰的启动入口，
+不会复制或替代 `app/main.py` 中的应用定义。
+
 然后访问：
 
 ```text
