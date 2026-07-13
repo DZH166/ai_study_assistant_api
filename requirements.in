@@ -1,0 +1,9 @@
+# 直接运行依赖：由项目源码直接导入或启动时直接使用。
+# 更新版本后，在全新虚拟环境中验证，再生成 requirements.txt 锁定完整依赖树。
+# 当前验证环境：Python 3.13。
+
+fastapi==0.136.3
+uvicorn==0.50.2
+httpx==0.28.1
+python-dotenv==1.2.2
+pydantic==2.13.4
