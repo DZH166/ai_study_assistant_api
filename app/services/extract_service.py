@@ -37,8 +37,7 @@ def validate_extract_data(data: dict) -> StudyNoteExtractData:
     """
     用 Pydantic 校验模型输出结构。
 
-    这一步是 Module21 的关键：
-    Prompt 只能要求模型输出 JSON，但后端必须用代码确认字段真的符合预期。
+    Prompt 只能要求模型输出 JSON，后端必须用代码确认字段真的符合预期。
     """
     if hasattr(StudyNoteExtractData, "model_validate"):
         return StudyNoteExtractData.model_validate(data)

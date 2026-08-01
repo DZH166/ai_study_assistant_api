@@ -36,7 +36,7 @@ class Conversation(BaseModel):
     """
     一场完整对话。
 
-    Module23 先用内存保存它，Module25 再升级成文件或数据库持久化。
+    会话记录由后端存储层持久化，前端只需要保留会话编号。
     """
     conversation_id: str
     mode: Literal["study", "interview", "summary"] = "study"
@@ -54,14 +54,14 @@ class ChatRequest(BaseModel):
     这不是模型最终需要的格式，而是前端调用后端时提交的业务数据。
     后端会在 service 层把它转换成大模型需要的 messages。
     """
-    message: str | None = Field(default=None, min_length=1, description="用户当前消息，Module23 新字段")
+    message: str | None = Field(default=None, min_length=1, description="用户当前消息")
     question: str | None = Field(default=None, min_length=1, description="用户当前问题，兼容旧字段")
     conversation_id: str | None = Field(default=None, description="会话编号，首次对话可以为空")
     history: list[ChatMessage] = Field(default_factory=list, description="历史消息，用于多轮对话")
     temperature: float = Field(default=0.3, ge=0, le=2, description="模型发散程度")
     mode: Literal["study", "interview", "summary"] = Field(
         default="study",
-        description="聊天模式，Module23 新字段",
+        description="聊天模式",
     )
     prompt_scene: Literal["learning_assistant", "interview_assistant", "summary_assistant"] | None = Field(
         default=None,

@@ -84,7 +84,7 @@ def build_mock_memory_summary_answer(latest_user_message: str) -> str:
     """
     为会话记忆压缩场景返回稳定摘要。
 
-    mock 不负责真正理解全部历史，只负责让 Module24 的压缩链路可测试。
+    mock 不负责真正理解全部历史，只负责让摘要压缩链路可测试。
     """
     return (
         "用户正在学习 AI 应用开发，当前主线是把聊天接口升级成具备上下文能力的学习助手。"
@@ -117,6 +117,23 @@ def _extract_weak_points(text: str) -> list[str]:
     return weak_points or ["当前模块核心链路"]
 
 
+def build_mock_rag_answer(latest_user_message: str) -> str:
+    """为知识库问答返回可检查的确定性模拟回答。"""
+    context_marker = "参考资料：\n"
+    context = latest_user_message.partition(context_marker)[2].strip()
+    if not context:
+        return "知识库资料不足，无法生成基于资料的回答。"
+
+    first_source = context.split("[资料 2]", 1)[0].strip()
+    title_match = re.search(r"文档：(.+)", first_source)
+    section_match = re.search(r"章节：(.+)", first_source)
+    content = first_source.partition("内容：")[2].strip()
+    excerpt = content.replace("\n", " ")[:260]
+    title = title_match.group(1).strip() if title_match else "未知文档"
+    section = section_match.group(1).strip() if section_match else "未知章节"
+    return f"根据知识库资料：{excerpt}\n依据：《{title}》/{section}。"
+
+
 def build_mock_tool_call(latest_user_message: str, tools: list[dict] | None) -> list[dict]:
     """
     模拟模型提出工具调用请求。
@@ -143,6 +160,38 @@ def build_mock_tool_call(latest_user_message: str, tools: list[dict] | None) -> 
                         }
                         for point in weak_points
                     ],
+                },
+            }
+        ]
+
+    wants_knowledge = any(
+        keyword in latest_user_message
+        for keyword in [
+            "知识库",
+            "资料",
+            "文档",
+            "FastAPI",
+            "RAG",
+            "检索",
+            "引用",
+            "来源",
+            "Tool Calling",
+            "分层",
+            "摘要记忆",
+            "如何启动",
+            "怎么启动",
+            "启动命令",
+        ]
+    )
+    if wants_knowledge:
+        return [
+            {
+                "id": "mock_tool_call_1",
+                "name": "search_knowledge_base",
+                "arguments": {
+                    "question": latest_user_message,
+                    "top_k": 3,
+                    "min_score": 0.55,
                 },
             }
         ]
@@ -209,9 +258,30 @@ def build_mock_tool_final_answer(latest_user_message: str) -> str:
     if status == "rejected":
         return f"工具调用被拒绝：{first_tool_result.get('error_message')}"
     if status == "empty_result":
+        result = first_tool_result.get("result") or {}
+        if result.get("tool_name") == "search_knowledge_base":
+            return "我已经查询了本地知识库，但没有找到足够相关的资料，因此不能凭空猜测答案。"
         return "工具已成功执行，但没有查询到匹配数据。"
 
     result = tool_results[0]["result"]
+    if result["tool_name"] == "search_knowledge_base":
+        matches = result.get("matches") or []
+        if not matches:
+            return "我已经查询了本地知识库，但没有找到足够相关的资料。"
+
+        lines = [
+            f"我根据知识库检索到 {result.get('retrieved_count', len(matches))} 条相关资料。",
+            "回答依据如下：",
+        ]
+        for index, item in enumerate(matches, start=1):
+            lines.append(
+                f"{index}. 《{item.get('title', '未知文档')}》/"
+                f"{item.get('section', '未知章节')} "
+                f"(score={item.get('final_score', 0)}): {item.get('snippet', '')}"
+            )
+        lines.append("请优先依据以上资料理解问题，不要脱离知识库补充外部事实。")
+        return "\n".join(lines)
+
     if result["tool_name"] == "generate_review_tasks":
         task_lines = [
             f"已根据薄弱点生成 {result['task_count']} 个复习任务。",
@@ -224,15 +294,17 @@ def build_mock_tool_final_answer(latest_user_message: str) -> str:
             )
         return "\n".join(task_lines)
 
-    plan_lines = [
-        f"明天可用学习时间：{result['available_hours']} 小时。",
-        f"重点薄弱点：{', '.join(result['focus_points'])}。",
-        "建议安排：",
-    ]
-    for item in result["plan"]:
-        plan_lines.append(f"- {item['stage']}：{item['minutes']} 分钟，{item['task']}")
+    if result["tool_name"] == "generate_tomorrow_plan":
+        plan_lines = [
+            f"明天可用学习时间：{result['available_hours']} 小时。",
+            f"重点薄弱点：{', '.join(result['focus_points'])}。",
+            "建议安排：",
+        ]
+        for item in result["plan"]:
+            plan_lines.append(f"- {item['stage']}：{item['minutes']} 分钟，{item['task']}")
+        return "\n".join(plan_lines)
 
-    return "\n".join(plan_lines)
+    return f"工具 {result.get('tool_name')} 已执行完成。"
 
 
 def call_mock_llm(
@@ -249,7 +321,6 @@ def call_mock_llm(
     等链路稳定后，只需要替换这个 client，就可以接入真实模型。
 
     model_name 来自 .env 配置，而不是写死在函数里。
-    这就是 Module16 的重点：会变的东西交给配置，不要散落在业务代码里。
     """
     latest_user_message = messages[-1].content
     system_prompt = messages[0].content if messages else ""
@@ -265,6 +336,8 @@ def call_mock_llm(
         answer = build_mock_memory_summary_answer(latest_user_message)
     elif "STUDY_NOTE_EXTRACTOR" in system_prompt:
         answer = build_mock_study_note_extract_answer(latest_user_message)
+    elif "知识库问答模块" in system_prompt:
+        answer = build_mock_rag_answer(latest_user_message)
     else:
         answer = (
             "这是 mock 模型回答：我已经收到你的问题："

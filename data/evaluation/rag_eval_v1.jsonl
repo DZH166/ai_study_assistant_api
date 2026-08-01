@@ -1,0 +1,6 @@
+{"id":"rag-definition","question":"RAG 是什么？","relevant_paths":["rag_basics.md"],"must_refuse":false}
+{"id":"rag-refusal","question":"知识库没有相关资料时应该怎么处理？","relevant_paths":["rag_basics.md"],"must_refuse":false}
+{"id":"fastapi-start","question":"FastAPI 项目应该如何启动？","relevant_paths":["fastapi_startup.md"],"must_refuse":false}
+{"id":"tool-security","question":"Tool Calling 的安全边界是什么？","relevant_paths":["study_assistant_notes.md"],"must_refuse":false}
+{"id":"memory","question":"摘要记忆怎样控制上下文长度？","relevant_paths":["study_assistant_notes.md"],"must_refuse":false}
+{"id":"no-answer-food","question":"红烧肉应该怎么做？","relevant_paths":[],"must_refuse":true}
