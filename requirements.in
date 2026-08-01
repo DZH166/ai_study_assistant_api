@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+httpx
+python-dotenv
+python-multipart
+numpy
+sentence-transformers
+faiss-cpu
+rank-bm25
+jieba
+pypdfium2
+python-docx
+Pillow
+rapidocr-onnxruntime
+pytest

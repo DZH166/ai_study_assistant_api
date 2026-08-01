@@ -24,6 +24,11 @@ STUDY_TOOL_METADATA = {
         "requires_confirmation": False,
         "description": "查询模拟学习笔记，只返回匹配结果，不修改系统状态。",
     },
+    "search_knowledge_base": {
+        "permission": TOOL_PERMISSION_READ,
+        "requires_confirmation": False,
+        "description": "从本地知识库检索相关学习资料，并返回可引用片段，不修改系统状态。",
+    },
     "save_review_tasks": {
         "permission": TOOL_PERMISSION_WRITE,
         "requires_confirmation": True,
@@ -66,6 +71,20 @@ class SearchStudyNotesArgs(BaseModel):
     keyword: str = Field(min_length=1, description="要查询的学习笔记关键词")
 
 
+class SearchKnowledgeBaseArgs(BaseModel):
+    """
+    search_knowledge_base 工具的参数结构。
+    """
+    question: str = Field(min_length=1, description="需要从知识库中检索的问题")
+    top_k: int = Field(default=3, ge=1, le=10, description="最多返回多少条相关资料")
+    min_score: float = Field(
+        default=0.55,
+        ge=-1.0,
+        le=1.0,
+        description="相似度阈值，低于该值的结果会被过滤",
+    )
+
+
 class SaveReviewTasksArgs(BaseModel):
     """
     save_review_tasks 工具的参数结构。
@@ -97,6 +116,14 @@ STUDY_TOOL_SCHEMAS = [
             "name": "search_study_notes",
             "description": "根据关键词查询已有学习笔记，可能返回空结果。",
             "parameters": SearchStudyNotesArgs.model_json_schema(),
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_knowledge_base",
+            "description": "从本地知识库检索相关学习资料，并返回可引用片段。",
+            "parameters": SearchKnowledgeBaseArgs.model_json_schema(),
         },
     },
     {
@@ -211,11 +238,31 @@ def search_study_notes(keyword: str) -> dict:
     }
 
 
+def search_knowledge_base(question: str, top_k: int = 3, min_score: float = 0.55) -> dict:
+    """
+    从本地知识库检索相关资料。
+
+    这里只做检索，不直接生成最终回答；最终回答仍由模型基于工具结果组织。
+    """
+    from app.services.knowledge_service import search_knowledge
+
+    args = SearchKnowledgeBaseArgs(
+        question=question,
+        top_k=top_k,
+        min_score=min_score,
+    )
+    return search_knowledge(
+        question=args.question,
+        top_k=args.top_k,
+        min_score=args.min_score,
+    )
+
+
 def save_review_tasks(title: str, tasks: list[dict]) -> dict:
     """
     模拟保存复习任务。
 
-    Module29 当前不会直接执行该函数，先通过 pending_confirmation 练习确认边界。
+    该函数只返回模拟保存结果，通过 pending_confirmation 演示写入确认边界。
     """
     args = SaveReviewTasksArgs(title=title, tasks=tasks)
     return {
@@ -238,6 +285,8 @@ def validate_study_tool_arguments(tool_name: str, arguments: dict) -> BaseModel:
         return ReviewTasksArgs(**arguments)
     if tool_name == "search_study_notes":
         return SearchStudyNotesArgs(**arguments)
+    if tool_name == "search_knowledge_base":
+        return SearchKnowledgeBaseArgs(**arguments)
     if tool_name == "save_review_tasks":
         return SaveReviewTasksArgs(**arguments)
 
@@ -265,6 +314,13 @@ def execute_study_tool(tool_name: str, arguments: dict) -> dict:
     if tool_name == "search_study_notes":
         args = validate_study_tool_arguments(tool_name, arguments)
         return search_study_notes(keyword=args.keyword)
+    if tool_name == "search_knowledge_base":
+        args = validate_study_tool_arguments(tool_name, arguments)
+        return search_knowledge_base(
+            question=args.question,
+            top_k=args.top_k,
+            min_score=args.min_score,
+        )
     if tool_name == "save_review_tasks":
         args = validate_study_tool_arguments(tool_name, arguments)
         return save_review_tasks(title=args.title, tasks=args.tasks)

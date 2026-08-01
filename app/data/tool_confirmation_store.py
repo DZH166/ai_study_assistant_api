@@ -12,7 +12,7 @@ class PendingToolOperation(BaseModel):
     """
     等待用户确认的工具操作快照。
 
-    Module29 先用内存保存，后续可以替换成数据库或 Redis。
+    当前使用进程内存保存，生产环境可以替换成数据库或 Redis。
     """
     confirmation_id: str
     tool_name: str

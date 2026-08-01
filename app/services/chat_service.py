@@ -103,11 +103,30 @@ def should_enable_study_tools(request: ChatRequest) -> bool:
     """
     判断本次请求是否需要开放学习工具菜单。
 
-    Module28 先用关键词做最小版工具选择；
-    后续工具变多后，可以拆到 services/tool_selector.py。
+    当前使用关键词做轻量工具选择；
+    工具继续增加时，可以拆到 services/tool_selector.py。
     """
     message = request.current_message()
-    keywords = ["学习计划", "明天", "安排", "计划", "复习任务", "复习", "薄弱"]
+    keywords = [
+        "学习计划",
+        "明天",
+        "安排",
+        "计划",
+        "复习任务",
+        "复习",
+        "薄弱",
+        "知识库",
+        "资料",
+        "文档",
+        "FastAPI",
+        "RAG",
+        "检索",
+        "引用",
+        "来源",
+        "Tool Calling",
+        "分层",
+        "摘要记忆",
+    ]
     return any(keyword in message for keyword in keywords)
 
 
@@ -215,7 +234,10 @@ def execute_tool_calls(tool_calls: list[dict]) -> list[dict]:
             )
             continue
 
-        execution_status = "empty_result" if result.get("matches") == [] else "executed"
+        if result.get("matches") == [] or result.get("status") == "no_context":
+            execution_status = "empty_result"
+        else:
+            execution_status = "executed"
         tool_results.append(
             {
                 "tool_call_id": tool_call.get("id"),
@@ -235,8 +257,8 @@ def build_tool_result_message(tool_results: list[dict]) -> ChatMessage:
     """
     把工具执行结果回填给模型。
 
-    当前 Module28 先用普通 user 消息承载工具结果，重点理解“结果回填”这一步。
-    后续接真实工具协议时，可以升级为供应商标准 tool message。
+    当前使用普通 user 消息承载工具结果；
+    后续接入供应商标准工具协议时，可以升级为 tool message。
     """
     return ChatMessage(
         role="user",
@@ -355,8 +377,8 @@ def split_text_for_stream(text: str, chunk_size: int = STREAM_CHUNK_SIZE) -> Ite
     """
     把完整文本切成多个小片段，用于模拟流式输出。
 
-    当前 Module26 先把 SSE 接口链路跑通。
-    后续接入真实 streaming SDK 时，这里可以替换成供应商返回的 token 流。
+    当前实现应用层 SSE 事件链路；
+    后续接入真实 streaming SDK 时，可以替换成供应商返回的 token 流。
     """
     for start in range(0, len(text), chunk_size):
         yield text[start:start + chunk_size]
